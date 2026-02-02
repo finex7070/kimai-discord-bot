@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+python-dotenv
+pydantic
+httpx>=0.24.0
+apscheduler
+prometheus_client
+urllib3<2.0.0
