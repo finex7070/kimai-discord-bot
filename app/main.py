@@ -65,7 +65,7 @@ if missing:
 # --- FastAPI & Scheduler ---
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    scheduler.add_job(post_absences_to_discord, 'cron', hour=8, minute=0, id="daily_cronjob")
+    scheduler.add_job(post_absences_to_discord, 'cron', hour=8, minute=30, id="daily_cronjob")
     scheduler.start()
     yield
     scheduler.shutdown()
