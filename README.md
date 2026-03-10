@@ -34,7 +34,30 @@ docker compose up -d
 | `KIMAI_API_URL`           | Base URL of the Kimai API                       | yes      | https://kimai.example.com/api                         |
 | `KIMAI_API_KEY`           | Kimai API Key (Profile -> API Access)           | yes      | changeme                                              |
 | `DISCORD_WEBHOOK_URL`     | Discord Webhook URL                             | yes      | https://discord.com/api/webhooks/your-webhook-id      |
+| `CRON_SCHEDULE`           | Cron schedule in Linux crontab format           | no       | `30 8 * * *` (every day at 08:30)                     |
 | `SKIP_VERIFY_CERTIFICATE` | Skip ssl certificate verification               | no       | false                                                 |
+
+### Cron Schedule Format
+
+The `CRON_SCHEDULE` variable uses the standard Linux crontab format:
+
+```
+┌───────────── minute (0 - 59)
+│ ┌───────────── hour (0 - 23)
+│ │ ┌───────────── day of month (1 - 31)
+│ │ │ ┌───────────── month (1 - 12)
+│ │ │ │ ┌───────────── day of week (0 - 6) (Sunday to Saturday)
+│ │ │ │ │
+│ │ │ │ │
+* * * * *
+```
+
+**Examples:**
+- `30 8 * * *` - Every day at 08:30
+- `0 9 * * 1-5` - Every weekday (Monday to Friday) at 09:00
+- `0 * * * *` - Every hour
+- `*/15 * * * *` - Every 15 minutes
+- `0 0 1 * *` - First day of every month at 00:00
 
 ---
 

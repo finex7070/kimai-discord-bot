@@ -12,6 +12,8 @@ services:
    KIMAI_API_KEY: changeme
    # Discord webhook url
    DISCORD_WEBHOOK_URL: https://discord.com/api/webhooks/your_webhook_id/your_webhook_token
+   # Cron schedule in Linux crontab format (Optional, default: "30 8 * * *" = every day at 08:30)
+   CRON_SCHEDULE: "30 8 * * *"
    # Skip ssl certificate verification (Optional)
    SKIP_VERIFY_CERTIFICATE: false
   ports:
