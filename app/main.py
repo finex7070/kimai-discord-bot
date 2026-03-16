@@ -37,6 +37,7 @@ from datetime import datetime, date
 from fastapi import FastAPI, Response
 from contextlib import asynccontextmanager
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
 from prometheus_client import Gauge, Counter, generate_latest, CONTENT_TYPE_LATEST
 
 # --- Environment Variables ---
@@ -64,45 +65,17 @@ if missing:
     raise RuntimeError(f"Missing required environment variables: {', '.join(missing)}")
 
 # --- Cron Schedule Parser ---
-def parse_cron_schedule(cron_str: str) -> dict:
-    parts = cron_str.strip().split()
-    
-    if len(parts) != 5:
-        raise ValueError(f"Invalid cron format. Expected 5 fields, got {len(parts)}")
-    
-    minute, hour, day_of_month, month, day_of_week = parts
-    
-    cron_kwargs = {}
-    
-    if minute != '*':
-        cron_kwargs['minute'] = minute
-    
-    if hour != '*':
-        cron_kwargs['hour'] = hour
-    
-    if day_of_month != '*':
-        cron_kwargs['day'] = day_of_month
-    
-    if month != '*':
-        cron_kwargs['month'] = month
-    
-    if day_of_week != '*':
-        cron_kwargs['day_of_week'] = day_of_week
-    
-    return cron_kwargs
-
 try:
-    CRON_KWARGS = parse_cron_schedule(CRON_SCHEDULE)
+    CRON_TRIGGER = CronTrigger.from_crontab(CRON_SCHEDULE)
 except ValueError as e:
     raise RuntimeError(f"Invalid CRON_SCHEDULE environment variable: {e}")
 
 print(f"Cronjob scheduled with format: {CRON_SCHEDULE}")
-print(f"Parsed schedule parameters: {CRON_KWARGS}")
 
 # --- FastAPI & Scheduler ---
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    scheduler.add_job(post_absences_to_discord, 'cron', **CRON_KWARGS, id="daily_cronjob", misfire_grace_time=3600)
+    scheduler.add_job(post_absences_to_discord, CRON_TRIGGER, id="daily_cronjob", misfire_grace_time=3600)
     scheduler.start()
     yield
     scheduler.shutdown()
