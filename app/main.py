@@ -30,6 +30,7 @@
 #########################################################################################################################################################################
 
 import os, httpx
+from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 from pydantic import BaseModel
 from typing import List, Optional
@@ -53,6 +54,7 @@ KIMAI_API_KEY = os.getenv("KIMAI_API_KEY")
 DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL")
 CRON_SCHEDULE = os.getenv("CRON_SCHEDULE", "30 8 * * *")
 SKIP_VERIFY_CERTIFICATE = get_env_bool("SKIP_VERIFY_CERTIFICATE", False)
+TZ = ZoneInfo(os.getenv("TZ", "UTC"))
 REQUIRED_ENV_VARS = {
     "KIMAI_API_URL": KIMAI_API_URL,
     "KIMAI_API_KEY": KIMAI_API_KEY,
@@ -66,11 +68,11 @@ if missing:
 
 # --- Cron Schedule Parser ---
 try:
-    CRON_TRIGGER = CronTrigger.from_crontab(CRON_SCHEDULE)
+    CRON_TRIGGER = CronTrigger.from_crontab(CRON_SCHEDULE, timezone=TZ)
 except ValueError as e:
     raise RuntimeError(f"Invalid CRON_SCHEDULE environment variable: {e}")
 
-print(f"Cronjob scheduled with format: {CRON_SCHEDULE}")
+print(f"Cronjob scheduled with format: {CRON_SCHEDULE} (timezone: {TZ})")
 
 # --- FastAPI & Scheduler ---
 @asynccontextmanager
@@ -80,7 +82,7 @@ async def lifespan(app: FastAPI):
     yield
     scheduler.shutdown()
 
-scheduler = AsyncIOScheduler()
+scheduler = AsyncIOScheduler(timezone=TZ)
 app = FastAPI(lifespan=lifespan)
 
 # --- Metrics ---
@@ -95,15 +97,6 @@ METRIC_ERRORS = Counter(
 )
 
 # --- Kimai Models ---
-class Absence(BaseModel):
-    id: Optional[int] = None
-    user: User
-    date: str
-    duration: Optional[int] = None
-    type: Optional[str] = None
-    status: Optional[str] = None
-    halfDay: Optional[bool] = None
-
 class User(BaseModel):
     apiToken: Optional[bool] = None
     locale: Optional[str] = None
@@ -121,6 +114,15 @@ class User(BaseModel):
     enabled: Optional[bool] = None
     systemAccount: Optional[bool] = None
     color: Optional[str] = None
+
+class Absence(BaseModel):
+    id: Optional[int] = None
+    user: User
+    date: str
+    duration: Optional[int] = None
+    type: Optional[str] = None
+    status: Optional[str] = None
+    halfDay: Optional[bool] = None
 
 # --- Kimai API Functions ---
 async def get_absences(user: Optional[int] = None, begin: Optional[datetime] = None, end: Optional[datetime] = None) -> List[Absence]:
