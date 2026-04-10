@@ -29,7 +29,7 @@
 #
 #########################################################################################################################################################################
 
-import os, httpx
+import os, httpx, asyncio
 from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 from pydantic import BaseModel
@@ -203,10 +203,22 @@ async def post_absences_to_discord():
                 "title": f"Absences for {today.strftime('%Y-%m-%d')}",
                 "description": "\n".join(table_rows)
             }
-                
-            async with httpx.AsyncClient(verify=not SKIP_VERIFY_CERTIFICATE) as client:
-                await client.post(DISCORD_WEBHOOK_URL, json={"embeds": [embed]})
-                
+
+            max_retries = 3
+            for attempt in range(max_retries):
+                try:
+                    async with httpx.AsyncClient(verify=not SKIP_VERIFY_CERTIFICATE, timeout=30) as client:
+                        resp = await client.post(DISCORD_WEBHOOK_URL, json={"embeds": [embed]})
+                        resp.raise_for_status()
+                    break
+                except (httpx.HTTPStatusError, httpx.TransportError) as post_err:
+                    if attempt < max_retries - 1:
+                        wait = 2 ** (attempt + 1)
+                        print(f"Discord post failed (attempt {attempt + 1}/{max_retries}): {post_err} — retrying in {wait}s")
+                        await asyncio.sleep(wait)
+                    else:
+                        raise post_err
+
             METRIC_ABSENCES_POSTED.set(len(absences))
     except Exception as e:
         print(f"Error posting absences to Discord: {e}")
