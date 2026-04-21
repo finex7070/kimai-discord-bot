@@ -77,7 +77,7 @@ print(f"Cronjob scheduled with format: {CRON_SCHEDULE} (timezone: {TZ})")
 # --- FastAPI & Scheduler ---
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    scheduler.add_job(post_absences_to_discord, CRON_TRIGGER, id="daily_cronjob", misfire_grace_time=3600)
+    scheduler.add_job(post_absences_to_discord, CRON_TRIGGER, id="daily_cronjob", misfire_grace_time=3600, replace_existing=True)
     scheduler.start()
     yield
     scheduler.shutdown()
@@ -95,6 +95,19 @@ METRIC_ERRORS = Counter(
     'errors_total', 
     'Total number of errors encountered during execution'
 )
+
+# --- Retry Helper ---
+async def retry_async(func, max_retries=3, description="operation"):
+    for attempt in range(max_retries):
+        try:
+            return await func()
+        except Exception as err:
+            if attempt < max_retries - 1:
+                wait = 2 ** (attempt + 1)
+                print(f"{description} failed (attempt {attempt + 1}/{max_retries}): {type(err).__name__}: {err} — retrying in {wait}s")
+                await asyncio.sleep(wait)
+            else:
+                raise
 
 # --- Kimai Models ---
 class User(BaseModel):
@@ -141,13 +154,14 @@ async def get_absences(user: Optional[int] = None, begin: Optional[datetime] = N
     if user is not None:
         params["user"] = user
 
-    async with httpx.AsyncClient(verify=not SKIP_VERIFY_CERTIFICATE) as client:
-        response = await client.get(f"{KIMAI_API_URL}/absences", headers=headers, params=params)
-        response.raise_for_status()
-        absences_data = response.json()
-        absences = [Absence(**absence) for absence in absences_data]
+    async def _fetch():
+        async with httpx.AsyncClient(verify=not SKIP_VERIFY_CERTIFICATE, timeout=30) as client:
+            response = await client.get(f"{KIMAI_API_URL}/absences", headers=headers, params=params)
+            response.raise_for_status()
+            absences_data = response.json()
+            return [Absence(**absence) for absence in absences_data]
 
-        return absences
+    return await retry_async(_fetch, description="Kimai get_absences")
     
 async def get_users() -> List[User]:
     headers = {
@@ -155,19 +169,21 @@ async def get_users() -> List[User]:
         "Content-Type": "application/json"
     }
 
-    async with httpx.AsyncClient(verify=not SKIP_VERIFY_CERTIFICATE) as client:
-        response = await client.get(f"{KIMAI_API_URL}/users", headers=headers)
-        response.raise_for_status()
-        users_data = response.json()
-        users = [User(**user) for user in users_data]
+    async def _fetch():
+        async with httpx.AsyncClient(verify=not SKIP_VERIFY_CERTIFICATE, timeout=30) as client:
+            response = await client.get(f"{KIMAI_API_URL}/users", headers=headers)
+            response.raise_for_status()
+            users_data = response.json()
+            return [User(**user) for user in users_data]
 
-        return users
+    return await retry_async(_fetch, description="Kimai get_users")
     
 # --- Sync Functions ---
 async def post_absences_to_discord():
+    print(f"Job started at {datetime.now(TZ).isoformat()}")
     try:
         if DISCORD_WEBHOOK_URL:
-            today = date.today()
+            today = datetime.now(TZ).date()
             start_search = datetime(today.year, today.month, today.day, 1, 1)
             end_search = datetime(today.year, today.month, today.day, 23, 59, 59)
             absences = []
@@ -204,24 +220,16 @@ async def post_absences_to_discord():
                 "description": "\n".join(table_rows)
             }
 
-            max_retries = 3
-            for attempt in range(max_retries):
-                try:
-                    async with httpx.AsyncClient(verify=not SKIP_VERIFY_CERTIFICATE, timeout=30) as client:
-                        resp = await client.post(DISCORD_WEBHOOK_URL, json={"embeds": [embed]})
-                        resp.raise_for_status()
-                    break
-                except (httpx.HTTPStatusError, httpx.TransportError) as post_err:
-                    if attempt < max_retries - 1:
-                        wait = 2 ** (attempt + 1)
-                        print(f"Discord post failed (attempt {attempt + 1}/{max_retries}): {post_err} — retrying in {wait}s")
-                        await asyncio.sleep(wait)
-                    else:
-                        raise post_err
+            async def _post():
+                async with httpx.AsyncClient(verify=not SKIP_VERIFY_CERTIFICATE, timeout=30) as client:
+                    resp = await client.post(DISCORD_WEBHOOK_URL, json={"embeds": [embed]})
+                    resp.raise_for_status()
+
+            await retry_async(_post, description="Discord post")
 
             METRIC_ABSENCES_POSTED.set(len(absences))
     except Exception as e:
-        print(f"Error posting absences to Discord: {e}")
+        print(f"Error posting absences to Discord: {type(e).__name__}: {e}")
         METRIC_ERRORS.inc()
 
 # --- FastAPI Endpoints ---
